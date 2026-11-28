@@ -8,8 +8,10 @@ deeix-ru-addon.tar.gz      исходники аддона (архивом, см
   build.yml                сайт + бэкенд DEEIX с аддоном (вручную, вход tag)
   ocr-image.yml            образ deeix-ocr (на PR с изменениями в ocr-service/)
   pd-mask-image.yml        образ deeix-pd-mask (на PR с изменениями в pd-mask/)
+  office-image.yml         образ deeix-office (на PR с изменениями в office/)
 ocr-service/               своё OCR: Go + Tesseract rus+eng
 pd-mask/                   прокси маскировки персональных данных (Go), см. pd-mask/README.md
+office/                    MCP-сервер Word/Excel от модели (Go), см. office/README.md
 docs/                      документация проекта
 ```
 
@@ -67,6 +69,7 @@ tar -czf deeix-ru-addon.tar.gz deeix-ru-addon && rm -rf deeix-ru-addon
 - Архив надо **закоммитить** — иначе workflow собирает старый.
 - Если в двух PR правился архив, при слиянии второго будет конфликт: обнови его ветку слиянием main, пересобери архив и сборку.
 - Чтобы убедиться, что на сервер попал новый бинарник, в инструкции есть `grep -c <уникальная строка> /opt/deeix-ru/deeix-chat` («новый код: N», должно быть > 0). Для сайта — искать строку в `out/_next`.
+- Образы `deeix-ocr`, `deeix-pd-mask` и `deeix-office` собираются своими workflow (`ocr-image.yml`, `pd-mask-image.yml`, `office-image.yml`) на PR с изменениями в их папках; артефакт — tar образа.
 
 ## Обновление DEEIX на новую версию апстрима
 

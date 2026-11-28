@@ -50,7 +50,7 @@
 2. `install.sh <путь к клону deeix-chat>` накладывает патчи через `git apply` по порядку и копирует `files/`. Каждый патч, кроме `ru-locale`, отключается ключом `--no-<имя>`. Порядок важен: поздние патчи зависят от ранних (`word-revisions` нужен `doc-text`, `ocr-text` нужен `scan-pdf`).
 3. Новая правка = **новый патч** `patches/<имя>.patch` + ключ `--no-<имя>` в `install.sh` + раздел в `deeix-ru-addon/README.md`. Русские строки — в `files/apps/web/i18n/messages/ru-RU/*.json`, английские/китайские — в самом патче.
 4. Сборка: workflow `build.yml` (запуск вручную, `workflow_dispatch`, вход `tag` = версия DEEIX на сервере, сейчас `v0.4.6`). Артефакты: `deeix-ru-out` (сайт) и `deeix-ru-backend` (бинарник). Ветку PR можно собрать: `gh workflow run build.yml --ref <ветка> -f tag=v0.4.6`.
-5. Образы `deeix-ocr` и `deeix-pd-mask` собираются своими workflow (`ocr-image.yml`, `pd-mask-image.yml`) на PR с изменениями в их папках, артефакт — tar образа.
+5. Образы `deeix-ocr`, `deeix-pd-mask` и `deeix-office` собираются своими workflow (`ocr-image.yml`, `pd-mask-image.yml`, `office-image.yml`) на PR с изменениями в их папках, артефакт — tar образа.
 6. Проверка перед PR: аддон встаёт на чистый клон тега (`install.sh`), `go build ./... && go test ./...` в `backend` (нужен Go 1.26, `GOTOOLCHAIN=auto`), `pnpm --filter @deeix/web check` (архитектурные правила: без необъяснённых `as`, `shared` не зависит от `features`, хуки чата называются `use-chat-*`).
 7. Изменения во фронтенде требуют только новый `out`, в бэкенде — новый бинарник.
 
