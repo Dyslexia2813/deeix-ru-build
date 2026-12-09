@@ -68,7 +68,7 @@
 
 - [zametki/deeix-skills-ru.md](zametki/deeix-skills-ru.md) — русский набор по договорному праву (`/договор-…`): [dogovor-skills.json](instrukcii/skills-ru/dogovor-skills.json), [import_skills.py](instrukcii/skills-ru/import_skills.py), тексты в [instrukcii/skills-ru/texts/](instrukcii/skills-ru/texts/), откат в `old/`.
 - [zametki/ru-legal-audit.md](zametki/ru-legal-audit.md) — проверка ru-legal на соответствие праву РФ ([отчёт](instrukcii/ru-legal-audit/ru-legal-proverka.md)).
-- [zametki/deeix-chat-skills.md](zametki/deeix-chat-skills.md) — одиночные скиллы: [eli5](instrukcii/skills-eli5/eli5-deeix.md), [brainstorming](instrukcii/skills-brainstorming/brainstorming-deeix.md), [критика науки](instrukcii/skills-science/kritika-nauki-deeix.md), [претензия](instrukcii/skills-pretenziya/pretenziya-deeix.md).
+- [zametki/deeix-chat-skills.md](zametki/deeix-chat-skills.md) — одиночные скиллы: [eli5](instrukcii/skills-eli5/eli5-deeix.md), [brainstorming](instrukcii/skills-brainstorming/brainstorming-deeix.md), [критика науки](instrukcii/skills-science/kritika-nauki-deeix.md), [претензия](instrukcii/skills-pretenziya/pretenziya-deeix.md), [глубокое исследование: любая тема](instrukcii/skills-deep-research/deep-research-any-deeix.md) и [разработка](instrukcii/skills-deep-research/deep-research-swe-deeix.md).
 
 ## Разное
 
