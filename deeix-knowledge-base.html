@@ -1,0 +1,497 @@
+<!DOCTYPE html>
+<html lang="ru">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>Базы знаний DEEIX: как работает поиск по файлам (симулятор)</title>
+<meta name="description" content="Интерактивный симулятор базы знаний DEEIX (RAG): файл режется на куски, вопрос ищет ближайшие фрагменты, модель видит только их. Плюс обязательные настройки в админке.">
+<style>
+  :root{
+    color-scheme: light;
+    --bg:#f4f2ec; --card:#ffffff; --ink:#1d1b16; --muted:#5c574d;
+    --line:#ddd6c8; --accent:#7a4a12; --accent-soft:#f3e7d3;
+    --ok:#1e6b3a; --ok-bg:#e3f2e6; --warn:#8a5a00; --warn-bg:#fdf0d3;
+    --bad:#9b2c2c; --bad-bg:#fbe7e5; --radius:14px;
+    --shadow:0 1px 2px rgba(60,45,20,.08),0 8px 24px rgba(60,45,20,.06);
+  }
+  *{box-sizing:border-box}
+  html{scroll-behavior:smooth}
+  body{margin:0;background:var(--bg);color:var(--ink);
+    font:16px/1.55 system-ui,-apple-system,"Segoe UI",Roboto,"Helvetica Neue",Arial,sans-serif}
+  .wrap{max-width:1080px;margin:0 auto;padding:0 16px 48px}
+  header.hero{padding:32px 0 8px}
+  .eyebrow{font-size:.8rem;letter-spacing:.08em;text-transform:uppercase;color:var(--accent);font-weight:700}
+  h1{font-size:clamp(1.6rem,4vw,2.3rem);line-height:1.15;margin:.35em 0 .4em}
+  .lead{max-width:46em;color:var(--muted);margin:0 0 18px}
+  .lead strong{color:var(--ink)}
+  section{margin-top:26px}
+  h2{font-size:1.35rem;margin:0 0 4px}
+  .sub{color:var(--muted);margin:0 0 14px;max-width:48em}
+  .card{background:var(--card);border:1px solid var(--line);border-radius:var(--radius);
+    box-shadow:var(--shadow);padding:18px}
+  /* поток шагов */
+  .flow{list-style:none;display:flex;flex-wrap:wrap;gap:8px;align-items:center;margin:0;padding:0}
+  .flow li{background:var(--accent-soft);border:1px solid #e6d3ab;border-radius:999px;
+    padding:7px 13px;font-size:.92rem;font-weight:600}
+  .flow .arr{color:var(--accent);font-weight:700;background:none;border:none;padding:0}
+  /* контролы */
+  .controls{display:grid;gap:16px}
+  .seg{display:inline-flex;flex-wrap:wrap;gap:6px;background:#efe9db;border:1px solid var(--line);
+    border-radius:999px;padding:4px}
+  .seg button{border:0;background:transparent;color:var(--ink);font:inherit;font-weight:600;
+    padding:8px 16px;border-radius:999px;cursor:pointer}
+  .seg button[aria-pressed="true"]{background:var(--ink);color:#fff}
+  .presets{display:flex;flex-wrap:wrap;gap:8px;margin-bottom:10px}
+  .presets button,.btn{font:inherit;font-weight:600;border:1px solid var(--line);background:#fff;
+    color:var(--ink);border-radius:999px;padding:8px 14px;cursor:pointer}
+  .presets button:hover,.btn:hover{border-color:var(--accent)}
+  .presets button[aria-pressed="true"]{background:var(--accent);border-color:var(--accent);color:#fff}
+  label.fld{display:block;font-weight:600;margin-bottom:6px}
+  input[type="text"],select{font:inherit;width:100%;padding:10px 12px;border:1px solid var(--line);
+    border-radius:10px;background:#fff;color:var(--ink)}
+  .sliders{display:grid;grid-template-columns:repeat(auto-fit,minmax(210px,1fr));gap:14px}
+  .slider-box{border:1px solid var(--line);border-radius:12px;padding:12px 14px;background:#fbf9f4}
+  .slider-box output{font-weight:700;color:var(--accent)}
+  .slider-box p{margin:4px 0 0;color:var(--muted);font-size:.88rem}
+  input[type="range"]{width:100%;accent-color:var(--accent)}
+  fieldset{border:0;margin:0;padding:0}
+  fieldset:disabled{opacity:.45}
+  .row{display:flex;flex-wrap:wrap;gap:10px;align-items:end;justify-content:space-between}
+  .row .grow{flex:1 1 280px}
+  /* итог */
+  .stats{display:flex;flex-wrap:wrap;gap:8px;margin:16px 0 12px}
+  .stat{background:#fbf9f4;border:1px solid var(--line);border-radius:12px;padding:8px 14px;font-size:.92rem}
+  .stat b{font-size:1.05rem}
+  /* куски */
+  .chunks{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(330px,100%),1fr));gap:12px}
+  .chunk{border:1px solid var(--line);border-radius:12px;padding:13px 15px;background:#fff;display:flex;flex-direction:column;gap:8px}
+  .chunk.is-in{border-color:var(--ok);background:#f4fbf5}
+  .chunk.is-out{opacity:.72;background:#faf8f3}
+  .chunk-head{display:flex;justify-content:space-between;gap:8px;align-items:baseline}
+  .chunk-head .name{font-weight:700;font-size:.92rem}
+  .chunk-head .meta{color:var(--muted);font-size:.82rem;white-space:nowrap}
+  .chunk p{margin:0;font-size:.95rem}
+  .bar{height:8px;border-radius:99px;background:#ece5d4;overflow:hidden}
+  .bar i{display:block;height:100%;background:var(--accent);border-radius:99px}
+  .chunk-foot{display:flex;justify-content:space-between;align-items:center;gap:8px;font-size:.88rem}
+  .score{font-weight:700}
+  .badge{font-weight:700;font-size:.8rem;border-radius:999px;padding:3px 10px;white-space:nowrap}
+  .badge.in{background:var(--ok-bg);color:var(--ok)}
+  .badge.low{background:var(--warn-bg);color:var(--warn)}
+  .badge.skip{background:var(--bad-bg);color:var(--bad)}
+  .badge.full{background:var(--accent-soft);color:var(--accent)}
+  .verdict{margin-top:14px;border-left:4px solid var(--accent);background:#fffdf6;
+    border-radius:0 10px 10px 0;padding:10px 14px}
+  .verdict p{margin:2px 0}
+  /* настройки */
+  .must{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(330px,100%),1fr));gap:12px}
+  .step-num{display:inline-flex;width:26px;height:26px;border-radius:50%;background:var(--accent);
+    color:#fff;font-weight:700;align-items:center;justify-content:center;font-size:.9rem;margin-right:8px;flex:none}
+  .must h3{margin:0 0 6px;font-size:1.02rem;display:flex;align-items:center}
+  .must p{margin:4px 0;color:var(--muted)}
+  .must p b{color:var(--ink)}
+  .path{font-size:.85rem;background:var(--accent-soft);border-radius:8px;padding:2px 8px;display:inline-block;margin-bottom:6px}
+  table{width:100%;border-collapse:collapse;font-size:.95rem}
+  th,td{border-bottom:1px solid var(--line);padding:9px 10px;text-align:left;vertical-align:top}
+  th{background:#fbf9f4}
+  .on{color:var(--ok);font-weight:700}
+  details{border:1px solid var(--line);border-radius:12px;background:#fff;padding:4px 16px;margin-top:10px}
+  summary{cursor:pointer;font-weight:700;padding:10px 0}
+  details p,details li{color:var(--muted)}
+  details b{color:var(--ink)}
+  .tips{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(300px,100%),1fr));gap:12px}
+  .tips h3{margin:0 0 6px;font-size:1rem}
+  .tips p{margin:0;color:var(--muted)}
+  ol.order{margin:8px 0;padding-left:22px}
+  ol.order li{margin:5px 0}
+  a{color:var(--accent)}
+  :focus-visible{outline:3px solid var(--accent);outline-offset:2px;border-radius:6px}
+  footer{margin-top:34px;color:var(--muted);font-size:.9rem;border-top:1px solid var(--line);padding-top:14px}
+  @media (max-width:560px){
+    .card{padding:14px}
+    .chunk-head{flex-direction:column;gap:2px}
+  }
+</style>
+</head>
+<body>
+<div class="wrap">
+
+<header class="hero">
+  <div class="eyebrow">DEEIX-RU · базы знаний · симулятор</div>
+  <h1>Как DEEIX ищет по вашим файлам</h1>
+  <p class="lead">База знаний — это <strong>подборка уже загруженных файлов</strong> и автоматический поиск по ним.
+  Файл не отправляется модели целиком: он режется на куски, каждый кусок превращается в «вектор» (числа,
+  описывающие смысл), а на ваш вопрос модель получает <strong>только несколько самых близких кусков</strong>.
+  Ниже это можно потрогать на игрушечных примерах.</p>
+  <ol class="flow" aria-label="Путь файла до ответа">
+    <li>Файл</li><li class="arr" aria-hidden="true">→</li>
+    <li>Текст из файла</li><li class="arr" aria-hidden="true">→</li>
+    <li>Куски ≈1024 токена</li><li class="arr" aria-hidden="true">→</li>
+    <li>Векторы в базе</li><li class="arr" aria-hidden="true">→</li>
+    <li>Вопрос → поиск</li><li class="arr" aria-hidden="true">→</li>
+    <li>Модель видит найденное</li>
+  </ol>
+</header>
+
+<main>
+
+<section id="simulator" aria-labelledby="sim-h">
+  <h2 id="sim-h">Симулятор: что увидит модель</h2>
+  <p class="sub">Три игрушечных документа уже «в базе». Выберите вопрос и покрутите порог, число кусков
+  и бюджет — карточки ниже мгновенно покажут, что попадёт в контекст, а что нет.
+  Сходство здесь считается упрощённо, по совпадению слов; настоящий DEEIX сравнивает векторы.</p>
+
+  <div class="card controls">
+    <div>
+      <span class="fld" id="mode-lbl">Режим подачи файла</span>
+      <div class="seg" role="group" aria-labelledby="mode-lbl">
+        <button type="button" id="mode-kb" aria-pressed="true">База знаний (поиск по кускам)</button>
+        <button type="button" id="mode-full" aria-pressed="false">Файл вложен в чат целиком</button>
+      </div>
+    </div>
+
+    <div>
+      <span class="fld">Вопрос в чате</span>
+      <div class="presets" role="group" aria-label="Готовые вопросы">
+        <button type="button" data-q="Если поставщик просрочит поставку, что будет?" aria-pressed="true">Просрочка поставки</button>
+        <button type="button" data-q="Какой штраф, если покупатель просрочит оплату?" aria-pressed="false">Просрочка оплаты</button>
+        <button type="button" data-q="Как обновлять сводку состояния проекта?" aria-pressed="false">Обновить сводку</button>
+        <button type="button" data-q="Что подарить коллеге на день рождения?" aria-pressed="false">Вопрос мимо базы</button>
+      </div>
+      <label class="fld" for="q">Или напишите свой вопрос</label>
+      <input type="text" id="q" value="Если поставщик просрочит поставку, что будет?" autocomplete="off">
+    </div>
+
+    <div class="row" id="full-file-row" hidden>
+      <div class="grow">
+        <label class="fld" for="full-file">Какой файл вложен в чат</label>
+        <select id="full-file">
+          <option value="dogovor">Договор поставки</option>
+          <option value="state">Сводка проекта (STATE)</option>
+          <option value="tarify">Справочник тарифов</option>
+        </select>
+      </div>
+    </div>
+
+    <fieldset id="rag-controls">
+      <div class="sliders">
+        <div class="slider-box">
+          <label class="fld" for="threshold">Порог сходства: <output id="threshold-out">0.45</output></label>
+          <input type="range" id="threshold" min="0" max="0.95" step="0.05" value="0.45">
+          <p>Куски слабее порога отбрасываются. По умолчанию в DEEIX — <b>0.45</b>.</p>
+        </div>
+        <div class="slider-box">
+          <label class="fld" for="topk">Найденные фрагменты (TopK): <output id="topk-out">5</output> шт.</label>
+          <input type="range" id="topk" min="1" max="10" step="1" value="5">
+          <p>Больше этого числа кусков модель не получит. По умолчанию — <b>5</b>.</p>
+        </div>
+        <div class="slider-box">
+          <label class="fld" for="budget">Бюджет токенов: <output id="budget-out">2000</output> tok.</label>
+          <input type="range" id="budget" min="400" max="4000" step="100" value="2000">
+          <p>Суммарный размер найденных кусков. По умолчанию — <b>2000</b> токенов.</p>
+        </div>
+      </div>
+    </fieldset>
+
+    <div class="row">
+      <span class="sub" style="margin:0">«Токены» у кусков — условные числа этого примера, порядок величин как в настоящем DEEIX.</span>
+      <button type="button" class="btn" id="reset">↺ Сбросить настройки</button>
+    </div>
+  </div>
+
+  <div class="stats" id="stats" aria-live="polite"></div>
+  <div class="chunks" id="chunks"></div>
+  <div class="verdict" id="verdict" aria-live="polite"></div>
+</section>
+
+<section id="settings" aria-labelledby="set-h">
+  <h2 id="set-h">Что должно быть включено в админке</h2>
+  <p class="sub">Проверено по коду DEEIX v0.4.6 и русской локализации вашего аддона. По умолчанию в DEEIX
+  эмбеддинги и RAG <strong>выключены</strong> — без этих шагов база знаний существует на экране, но поиск по ней не работает.</p>
+
+  <div class="must">
+    <article class="card">
+      <span class="path">Админка → Встроенные базы знаний</span>
+      <h3><span class="step-num">1</span>Включите сами базы знаний</h3>
+      <p>Переключатель <b>«Включить базы знаний»</b> — во включённом положении (по умолчанию он включён).
+      Если выключить: разделы баз знаний прячутся, а запросы отклоняются. Данные при этом не удаляются.</p>
+    </article>
+    <article class="card">
+      <span class="path">Админка → Файлы → «Векторный поиск»</span>
+      <h3><span class="step-num">2</span>Включите сервис эмбеддингов</h3>
+      <p><b>«Включить эмбеддинги»</b> — во включённом положении. По умолчанию выключено («Если выключено,
+      связанные конвейеры не работают»).</p>
+    </article>
+    <article class="card">
+      <span class="path">Админка → Файлы → «Векторный поиск»</span>
+      <h3><span class="step-num">3</span>Укажите адрес, модель и ключ сервиса</h3>
+      <p><b>Адрес сервиса эмбеддингов</b> (базовый URL вида https://api.openai.com/v1),
+      <b>модель эмбеддингов</b> (имя именно у вашего провайдера), <b>протокол</b> под этот сервис
+      (OpenAI-совместимый, Gemini, Voyage или Jina) и <b>ключ доступа</b>, если сервис его требует.
+      Без адреса или без модели связка не считается готовой.</p>
+    </article>
+    <article class="card">
+      <span class="path">Админка → Файлы → «RAG»</span>
+      <h3><span class="step-num">4</span>Включите RAG</h3>
+      <p>Переключатель <b>«RAG»</b> — во включённом положении. По умолчанию выключен. Без него кнопка
+      выбора баз в чате может вообще скрываться, а поиск — сообщать, что недоступен.</p>
+    </article>
+    <article class="card">
+      <span class="path">Там же, после сохранения</span>
+      <h3><span class="step-num">5</span>Сохранитесь и проверьте подключение</h3>
+      <p>Нажмите «Сохранить», затем у сервиса эмбеддингов — <b>«Проверить подключение»</b> (кнопка активна
+      только после сохранения). Дальше следите за панелью <b>«Состояние векторного индекса»</b>:
+      после загрузки файлов число «Готово» должно расти. Векторное хранилище отдельно настраивать не нужно:
+      на вашей SQLite оно встроено в бинарник, на Postgres нужен был бы pgvector.</p>
+    </article>
+    <article class="card">
+      <span class="path">Админка → Файлы → «Векторный поиск»</span>
+      <h3><span class="step-num">6</span>(Желательно) векторизовать при загрузке</h3>
+      <p><b>«Векторизовать автоматически»</b> — включён (по умолчанию включён): новые файлы сами уходят
+      на векторизацию после загрузки текста. Если выключено, каждый файл придётся отправлять вручную
+      кнопкой «Векторизовать» в базе или в задачах индекса. Для встроенной базы не забудьте также,
+      что сама база включена в её собственных настройках.</p>
+    </article>
+  </div>
+
+  <details>
+    <summary>Необязательные настройки, которые влияют на качество (значения по умолчанию)</summary>
+    <table>
+      <tr><th>Настройка</th><th>По умолчанию</th><th>Что значит</th></tr>
+      <tr><td>Размер фрагмента / Перекрытие фрагментов</td><td>1024 / 64 токена</td><td>Насколько большие куски и сколько соседние повторяют друг у друга. Резать старается по абзацам.</td></tr>
+      <tr><td>Размерность векторов</td><td>1536</td><td>Должна совпадать с моделью эмбеддингов; если модель отдаёт другое число — укажите её размерность или передачу размерности «Не передавать».</td></tr>
+      <tr><td>Найденные фрагменты (TopK) / Порог сходства / Бюджет токенов</td><td>5 шт. / 0.45 / 2000 tok.</td><td>Те самые три ползунка в симуляторе выше.</td></tr>
+      <tr><td>Множитель выборки / Ожидание готовности</td><td>3 / 3000 мс</td><td>Сначала берётся кандидатов втрое больше TopK, затем отсекаются слабые. Перед отправкой вопроса DEEIX ждёт готовность векторизации до 3 секунд.</td></tr>
+      <tr><td>Гибридный поиск (BM25 + векторы)</td><td>выключен</td><td>Рекомендую включить: параллельно ищет по точным словам (номера статей, суммы, даты), затем объединяет результаты. Для юридических документов это заметно помогает.</td></tr>
+      <tr><td>OCR для картинок / OCR-резерв для PDF</td><td>выключены</td><td>Нужны только если в базу кладутся сканы PDF или фотографии текста. Для файлов с обычным текстовым слоем не требуются.</td></tr>
+      <tr><td>Эмбеддинги сообщений / Смысловой поиск по контексту</td><td>выключены</td><td>Для баз знаний <b>не нужны</b> — это про поиск по прошлым репликам чатов. Можно оставить как есть.</td></tr>
+    </table>
+  </details>
+
+  <div class="card" style="margin-top:14px">
+    <h3 style="margin:0 0 6px">Порядок первого запуска</h3>
+    <ol class="order">
+      <li>Включить базы знаний (шаг 1) и убедиться, что кнопка баз в чате видна.</li>
+      <li>В «Файлах» включить эмбеддинги, заполнить адрес, протокол, ключ и модель (шаги 2–3), сохранить, проверить подключение (шаг 5).</li>
+      <li>Включить RAG (шаг 4).</li>
+      <li>Загрузить файлы и дождаться, пока в панели индекса и в самой базе не появится «Поиск доступен» / статус «Готово».</li>
+      <li>Если файлы были загружены раньше, до включения настроек, — нажать <b>«Проиндексировать остальное»</b> в панели состояния индекса. То же самое нужно после каждой смены модели, адреса или размерности: старые векторы помечаются устаревшими.</li>
+    </ol>
+  </div>
+</section>
+
+<section aria-labelledby="use-h">
+  <h2 id="use-h">Как пользоваться базой лучше всего</h2>
+  <div class="tips">
+    <article class="card"><h3>Одна база — одна тема</h3><p>На вопрос модель берёт лишь несколько кусков из всех выбранных баз. В одной большой смешанной базе сильные совпадения по чужой теме вытеснят нужные. Делите по предмету: договоры, проекты, справочники.</p></article>
+    <article class="card"><h3>Только файлы с извлекаемым текстом</h3><p>Откройте файл перед добавлением и убедитесь, что текст читается. Скан без OCR даст пустой текст — векторизовать нечего, в поиске он не участвует (статус «Без текста»).</p></article>
+    <article class="card"><h3>Узкие вопросы с ключевыми словами</h3><p>«Найди пункт про просрочку в договоре от …» работает. «Перескажи весь файл» — нет: модель видит фрагменты, а не документ.</p></article>
+    <article class="card"><h3>Смотрите источники под ответом</h3><p>Надпись «Использовано источников» и ход обработки с процентами совпадения показывают, что реально нашлось. Пусто или низко — переформулируйте вопрос, добавьте название документа, дату или номер статьи.</p></article>
+    <article class="card"><h3>Новая версия файла — это новый файл</h3><p>Заменили документ? Старая версия останется в базе, пока вы её не уберёте и не добавите новую с дождавшимся статусом «Готово».</p></article>
+    <article class="card"><h3>Документ целиком — вложением, не базой</h3><p>Для анализа всего текста, таблиц целиком и больших сводок (как тот самый STATE.md) прикладывайте файл прямо к чату. База удобна для многоразовых справочных вопросов по подборке.</p></article>
+  </div>
+
+  <details>
+    <summary>Технические детали (для любопытных)</summary>
+    <p><b>Нарезка.</b> Текст делится на куски примерно по 1024 токена (оценка: ~2 символа на токен), с перекрытием 64 токена на границах и попыткой резать по абзацам. Картинки при «мультимодальных» протоколах (Gemini/Voyage/Jina) могут векторизоваться напрямую по содержимому изображения; аудио и видео в индекс не попадают.</p>
+    <p><b>Поиск.</b> Вопрос тоже превращается в вектор. Берётся кандидатов втрое больше TopK, ниже порога сходства 0.45 отсекаются, затем сначала не более 2 кусков от одного файла (чтобы не задавить остальные документы), потом добирается по релевантности, пока не кончится TopK или бюджет 2000 токенов. В финальный запрос куски вставляются в исходном порядке документа. При включённом гибридном поиске рядом работает BM25 по словам, результаты сливаются методом RRF.</p>
+    <p><b>Статусы файлов.</b> «Готово» — в поиске участвует. «В очереди / Обрабатывается» — подождите. «Ошибка» — повторить из задач индекса (файлы без текста при повторе сначала извлекаются заново). «Устарело» — сменилась модель/адрес/размерность, нужно «Проиндексировать остальное». «Без текста» — извлечение пустое. «Не поддерживается» — например, аудио или картинка при выключенном OCR.</p>
+    <p><b>Ограничения.</b> В одном чате выбирается до 8 баз знаний; за один раз в базу добавляется до 100 файлов. Если в базе нет ни одного готового файла, DEEIX честно отвечает, что поиск пока недоступен, а не «читает» её молча.</p>
+  </details>
+</section>
+
+</main>
+
+<footer>
+  Симулятор учебный: документы вымышлены, сходство считается по словам, а не векторами.
+  Цифры по умолчанию (1024/64, TopK 5, порог 0.45, бюджет 2000) — из кода DEEIX v0.4.6;
+  на вашем сервере они могут отличаться, если их меняли в админке. Файл базы знаний на содержание сервера не влияет.
+</footer>
+
+</div>
+
+<script>
+"use strict";
+const FILES = {
+  dogovor: { id:"dogovor", name:"Договор поставки.txt", chunks:[
+    {i:1,tokens:420,text:"Предмет договора: поставщик обязуется поставлять оборудование партиями в согласованные сроки, а покупатель — принимать и оплачивать товар в порядке и сроки, предусмотренные договором."},
+    {i:2,tokens:380,text:"Сроки поставки: каждая партия поставляется в течение 10 рабочих дней с момента поступления заявки покупателя. Место поставки — склад покупателя."},
+    {i:3,tokens:460,text:"Оплата и просрочка покупателя: покупатель оплачивает товар в течение 5 банковских дней. При просрочке оплаты начисляется штраф (пени) в размере 0,1% от суммы задолженности за каждый день просрочки."},
+    {i:4,tokens:440,text:"Просрочка поставщика: если поставщик просрочит поставку, он уплачивает неустойку 0,05% от стоимости просроченной партии за каждый день просрочки. Если просрочка превышает 15 дней, покупатель вправе отказаться от партии."},
+    {i:5,tokens:390,text:"Приёмка товара: покупатель проверяет количество и качество товара в течение 5 рабочих дней с момента поставки и составляет акт о расхождениях при их обнаружении."}
+  ]},
+  state: { id:"state", name:"Сводка проекта STATE.md", chunks:[
+    {i:1,tokens:410,text:"Цель проекта: доработка и настройка DEEIX-Chat на собственном VPS, русский интерфейс и удобные инструменты для ежедневной работы."},
+    {i:2,tokens:360,text:"Обновление сводки: в конце каждой сессии обновить файл STATE.md и заменить им прежнюю версию в Файлах проекта, чтобы память не терялась между чатами."},
+    {i:3,tokens:430,text:"Окружение: сайт на собственном VPS, панель 1Panel, приложение запущено через docker compose, база данных SQLite."},
+    {i:4,tokens:400,text:"Рабочее правило: команды для сервера давать короткими блоками, временные файлы и клоны после работы удалять сразу, хвостов не оставлять."}
+  ]},
+  tarify: { id:"tarify", name:"Справочник тарифов.txt", chunks:[
+    {i:1,tokens:370,text:"Базовый тариф: 900 рублей в месяц при оплате за месяц, 2400 рублей при оплате за квартал, 8400 рублей при оплате за год."},
+    {i:2,tokens:350,text:"Скидки: при оплате за год предоставляется скидка 20% от стоимости базового тарифа, при оплате за квартал — 10%."},
+    {i:3,tokens:390,text:"Дополнительные места: каждое дополнительное рабочее место стоит 150 рублей в месяц и оплачивается отдельно от базового тарифа."}
+  ]}
+};
+const ALL_CHUNKS = Object.values(FILES).flatMap(f => f.chunks.map(c => ({...c, fileId:f.id, fileName:f.name})));
+const STOP = new Set("если что как в и на по с к у о а но же бы ли это этот эта этот для при день дня будет будут будет ли его её их мне мы вы он она они всё все то так там тут когда который которая которые был была было быть может можно нужно".split(" "));
+const DEFAULTS = {threshold:0.45, topk:5, budget:2000, mode:"kb", q:"Если поставщик просрочит поставку, что будет?", fullFile:"dogovor"};
+
+const $ = id => document.getElementById(id);
+const els = {q:$("q"), threshold:$("threshold"), topk:$("topk"), budget:$("budget"),
+  thOut:$("threshold-out"), topkOut:$("topk-out"), budgetOut:$("budget-out"),
+  chunks:$("chunks"), stats:$("stats"), verdict:$("verdict"),
+  modeKb:$("mode-kb"), modeFull:$("mode-full"), ragControls:$("rag-controls"),
+  fullRow:$("full-file-row"), fullFile:$("full-file")};
+let state = {...DEFAULTS};
+
+function stem(w){
+  w = w.replace(/ё/g,"е");
+  const ends = ["ого","его","ому","ему","ым","ом","ой","ей","ать","ять","ешь","ет","ем","ете","ут","ют","ла","ло","ли","ть","ти","ию","ия","ие","ии","ую","юю","ая","яя","ое","ее","ые","ие","ый","ий","а","я","е","о","у","ю","ы","и"];
+  for(const e of ends){ if(w.length > e.length + 3 && w.endsWith(e)) return w.slice(0, -e.length); }
+  return w;
+}
+function terms(text){
+  const out = new Set();
+  (text.toLowerCase().replace(/ё/g,"е").match(/[a-zа-я0-9%.,]+/g) || []).forEach(raw=>{
+    const w = raw.replace(/^[.,%]+|[.,%]+$/g,"");
+    if(w.length < 3 || STOP.has(w)) return;
+    out.add(stem(w));
+  });
+  return [...out];
+}
+function scoreChunk(qTerms, chunk){
+  if(!qTerms.length) return 0;
+  const ct = new Set(terms(chunk.text));
+  let covered = 0;
+  for(const t of qTerms){ if(ct.has(t)) covered++; }
+  let s = covered / qTerms.length;
+  s = Math.min(1, s);
+  // лёгкий бонус за плотность: все слова вопроса в одном коротком куске выглядят убедительнее
+  if(covered === qTerms.length && qTerms.length >= 2) s = Math.min(1, s * 1.08);
+  return Math.round(s * 100) / 100;
+}
+function esc(s){return s.replace(/[&<>"']/g, c=>({"&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;","'":"&#39;"}[c]));}
+function fmt(n){return n.toLocaleString("ru-RU");}
+
+function selectChunks(scored, threshold, topk, budget){
+  const eligible = scored.filter(x => x.score >= threshold);
+  const chosen = new Set(); const perFile = {};
+  let used = 0;
+  const take = (x, limitPerFile) => {
+    if(chosen.size >= topk) return;
+    if(limitPerFile && (perFile[x.chunk.fileId]||0) >= 2) return;
+    if(used + x.chunk.tokens > budget) return;
+    chosen.add(x.chunk.fileId + ":" + x.chunk.i);
+    perFile[x.chunk.fileId] = (perFile[x.chunk.fileId]||0) + 1;
+    used += x.chunk.tokens;
+  };
+  eligible.forEach(x => take(x, true));   // сначала разнообразие по файлам
+  eligible.forEach(x => take(x, false));  // потом добиваем по релевантности
+  return {eligible, chosen, used};
+}
+
+function badgeFor(x, ctx){
+  if(ctx.mode === "full") return '<span class="badge full">Модель видит: файл целиком</span>';
+  if(ctx.chosen.has(x.chunk.fileId + ":" + x.chunk.i)) return '<span class="badge in">Попадёт в контекст</span>';
+  if(x.score < ctx.threshold) return '<span class="badge low">Ниже порога ' + ctx.threshold.toFixed(2) + '</span>';
+  return '<span class="badge skip">Не влезло: TopK или бюджет</span>';
+}
+
+function render(){
+  state.q = els.q.value;
+  state.threshold = parseFloat(els.threshold.value);
+  state.topk = parseInt(els.topk.value, 10);
+  state.budget = parseInt(els.budget.value, 10);
+  els.thOut.textContent = state.threshold.toFixed(2);
+  els.topkOut.textContent = state.topk;
+  els.budgetOut.textContent = fmt(state.budget);
+
+  const qTerms = terms(state.q);
+  let html = "", statsHtml = "", verdictHtml = "";
+
+  if(state.mode === "full"){
+    const file = FILES[state.fullFile];
+    const scored = file.chunks.map(c=>({chunk:{...c,fileId:file.id,fileName:file.name}, score:1}));
+    html = scored.map(x=>{
+      const c = x.chunk;
+      return `<article class="chunk is-in">
+        <div class="chunk-head"><span class="name">${esc(c.fileName)} · кусок ${c.i}</span><span class="meta">≈${fmt(c.tokens)} tok.</span></div>
+        <p>${esc(c.text)}</p>
+        <div class="bar" aria-hidden="true"><i style="width:100%"></i></div>
+        <div class="chunk-foot"><span class="score">весь файл</span>${badgeFor(x,{mode:"full"})}</div>
+      </article>`;
+    }).join("");
+    const totalTok = file.chunks.reduce((a,c)=>a+c.tokens,0);
+    statsHtml = `<span class="stat">Вложен файл: <b>${esc(file.name)}</b></span>
+      <span class="stat">Кусков: <b>${file.chunks.length}</b></span>
+      <span class="stat">Модель увидит: <b>${fmt(totalTok)} tok. целиком</b></span>`;
+    verdictHtml = `<p><b>Режим «файл в чате».</b> Модель получает весь извлечённый текст этого файла (если он помещается в лимиты полного текста).
+    Удобно для анализа одного документа целиком, но каждый такой запрос «стоит» много токенов контекста.</p>
+    <p>В режиме базы знаний модель увидит только найденные куски — вернитесь на вкладку выше и сравните.</p>`;
+  } else {
+    const scored = ALL_CHUNKS
+      .map(c=>({chunk:c, score:scoreChunk(qTerms,c)}))
+      .sort((a,b)=> b.score - a.score || a.chunk.fileName.localeCompare(b.chunk.fileName,"ru") || a.chunk.i - b.chunk.i);
+    const sel = selectChunks(scored, state.threshold, state.topk, state.budget);
+    const ctx = {mode:"kb", chosen:sel.chosen, threshold:state.threshold};
+    html = scored.map(x=>{
+      const c = x.chunk; const inside = sel.chosen.has(c.fileId+":"+c.i);
+      return `<article class="chunk ${inside ? "is-in" : "is-out"}">
+        <div class="chunk-head"><span class="name">${esc(c.fileName)} · кусок ${c.i}</span><span class="meta">≈${fmt(c.tokens)} tok.</span></div>
+        <p>${esc(c.text)}</p>
+        <div class="bar" aria-hidden="true"><i style="width:${Math.round(x.score*100)}%"></i></div>
+        <div class="chunk-foot"><span class="score">сходство ${x.score.toFixed(2)}</span>${badgeFor(x,ctx)}</div>
+      </article>`;
+    }).join("");
+    statsHtml = `<span class="stat">Кандидатов у поиска: <b>${scored.length}</b></span>
+      <span class="stat">Выше порога ${state.threshold.toFixed(2)}: <b>${sel.eligible.length}</b></span>
+      <span class="stat">Модель получит кусков: <b>${sel.chosen.size}</b> из TopK ${state.topk}</span>
+      <span class="stat">Токенов: <b>${fmt(sel.used)}</b> из бюджета ${fmt(state.budget)}</span>`;
+    if(sel.chosen.size === 0){
+      verdictHtml = `<p><b>Поиск ничего не пропустил в модель.</b> Ближайший кусок набрал
+        ${scored.length ? scored[0].score.toFixed(2) : "0.00"} при пороге ${state.threshold.toFixed(2)}.
+        В настоящем DEEIX модель при этом получит честное «релевантных фрагментов не найдено», а не будет выдумывать по названиям файлов.
+        Попробуйте снизить порог — или переформулировать вопрос словами из документа.</p>`;
+    } else {
+      verdictHtml = `<p><b>Модель видит только зелёные карточки</b> — ${sel.chosen.size} кус. (~${fmt(sel.used)} tok.).
+      Ответ она строит по ним; остальной текст базы ей недоступен в этом ходе. Поэтому узкие вопросы с ключевыми словами работают лучше широких.</p>`;
+    }
+  }
+  els.chunks.innerHTML = html;
+  els.stats.innerHTML = statsHtml;
+  els.verdict.innerHTML = verdictHtml;
+}
+
+function setMode(m){
+  state.mode = m;
+  els.modeKb.setAttribute("aria-pressed", String(m === "kb"));
+  els.modeFull.setAttribute("aria-pressed", String(m === "full"));
+  els.ragControls.disabled = (m === "full");
+  els.fullRow.hidden = (m !== "full");
+  render();
+}
+els.modeKb.addEventListener("click", ()=>setMode("kb"));
+els.modeFull.addEventListener("click", ()=>setMode("full"));
+els.fullFile.addEventListener("change", e=>{ state.fullFile = e.target.value; render(); });
+["input","change"].forEach(ev=>{
+  els.q.addEventListener(ev, ()=>{ clearPresets(); render(); });
+});
+[els.threshold, els.topk, els.budget].forEach(el=>el.addEventListener("input", render));
+function clearPresets(){ document.querySelectorAll(".presets button").forEach(b=>b.setAttribute("aria-pressed","false")); }
+document.querySelectorAll(".presets button").forEach(b=>{
+  b.addEventListener("click", ()=>{
+    clearPresets(); b.setAttribute("aria-pressed","true"); els.q.value = b.dataset.q; render();
+  });
+});
+$("reset").addEventListener("click", ()=>{
+  state = {...DEFAULTS};
+  els.q.value = state.q; els.threshold.value = state.threshold;
+  els.topk.value = state.topk; els.budget.value = state.budget;
+  els.fullFile.value = state.fullFile;
+  document.querySelectorAll(".presets button").forEach(b=>b.setAttribute("aria-pressed", String(b.dataset.q === state.q)));
+  setMode("kb");
+});
+render();
+</script>
+</body>
+</html>
